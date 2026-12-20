@@ -365,14 +365,14 @@ export async function generateImageWithGemini(
  * Gọi Gemini API để gợi ý thêm các mẫu nhà xu hướng mới theo bộ lọc hiện tại
  */
 export async function fetchTrendingHousesWithGemini(apiKey, filters) {
-  const prompt = `Bạn là kiến trúc sư trưởng chuyên thiết kế nhà ở Việt Nam hiện đại (xu hướng 2026).
-Hãy đề xuất ĐÚNG 2 mẫu nhà mới độc đáo, không lỗi thời, phù hợp với yêu cầu sau:
+  const prompt = `Bạn là kiến trúc sư trưởng chuyên thiết kế nhà ở Việt Nam hiện đại NGÂN SÁCH DƯỚI 1 TỶ VNĐ (xu hướng 2026).
+Hãy đề xuất ĐÚNG 2 mẫu nhà mới độc đáo, bền dáng, BẮT BUỘC TỔNG CHI PHÍ XÂY DỰNG DƯỚI 1 TỶ VNĐ (budgetMax tối đa 990 triệu VNĐ), phù hợp với yêu cầu sau:
 - Diện tích đất: khoảng ${filters.width}x${filters.depth}m (${filters.width * filters.depth}m²)
-- Ngân sách mục tiêu: ${filters.budget} triệu VNĐ
-- Số tầng ưu tiên: ${filters.floors === 'all' ? '2-3' : filters.floors} tầng
-- Số phòng ngủ ưu tiên: ${filters.bedrooms === 'all' ? '3-4' : filters.bedrooms} phòng
+- Ngân sách mục tiêu: ${Math.min(1000, filters.budget)} triệu VNĐ (TUYỆT ĐỐI không vượt 990 triệu)
+- Số tầng ưu tiên: ${filters.floors === 'all' ? '1 hoặc 1 tầng + gác lửng hoặc 2 tầng mini' : filters.floors} tầng
+- Số phòng ngủ ưu tiên: ${filters.bedrooms === 'all' ? '2-3' : filters.bedrooms} phòng
 - Hướng đất: ${filters.orientation === 'Tất cả' ? 'Đông Nam / đa hướng' : filters.orientation}
-- Phong cách: ${filters.style === 'Tất cả' ? 'Hiện đại, Japandi hoặc Tropical' : filters.style}
+- Phong cách: ${filters.style === 'Tất cả' ? 'Tối giản, Hiện đại, Japandi hoặc Tropical' : filters.style}
 - Có chỗ đậu ô tô: ${filters.hasParking ? 'Có' : 'Không bắt buộc'}
 
 Chỉ trả về JSON hợp lệ (mảng 2 phần tử), không kèm giải thích ngoài JSON. Mỗi phần tử có cấu trúc:
@@ -384,9 +384,9 @@ Chỉ trả về JSON hợp lệ (mảng 2 phần tử), không kèm giải thí
   "area": number,
   "width": number,
   "depth": number,
-  "budgetMin": number (đơn vị triệu VNĐ),
-  "budgetMax": number (đơn vị triệu VNĐ),
-  "orientations": ["Đông Nam", ...],
+  "budgetMin": number (triệu VNĐ, từ 350 đến 850),
+  "budgetMax": number (triệu VNĐ, TỐI ĐA 990),
+  "orientations": ["Đông Nam"],
   "hasParking": boolean,
   "tagline": "1 câu mô tả ngắn gọn sức hút của mẫu nhà",
   "highlights": ["3 điểm nổi bật công năng"],
@@ -394,7 +394,15 @@ Chỉ trả về JSON hợp lệ (mảng 2 phần tử), không kèm giải thí
   "pros": ["2-3 ưu điểm"],
   "cons": ["1-2 nhược điểm thực tế"],
   "ventilation": "Giải pháp thông gió & ánh sáng tự nhiên ngắn gọn",
-  "savingAlternatives": "Gợi ý vật liệu thay thế tiết kiệm chi phí"
+  "savingAlternatives": "Gợi ý vật liệu thay thế tiết kiệm chi phí",
+  "interior": {
+    "totalBudget": "VD: 120 – 150 triệu",
+    "kitchen": { "title": "Tủ chén bát & bếp...", "design": "...", "appliances": "...", "cost": "..." },
+    "wardrobe": { "title": "Tủ quần áo...", "design": "...", "appliances": "...", "cost": "..." },
+    "bedroom": { "title": "Phòng ngủ & giường...", "design": "...", "appliances": "...", "cost": "..." },
+    "bathroom": { "title": "Thiết kế phòng tắm...", "design": "...", "appliances": "...", "cost": "..." },
+    "livingRoom": { "title": "Phòng khách...", "design": "...", "appliances": "...", "cost": "..." }
+  }
 }`;
 
   const parsed = await callGeminiWithFallback(apiKey, {

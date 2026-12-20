@@ -170,6 +170,38 @@ export default function HouseDetailModal({
             </div>
           </div>
 
+          {/* Interior Furniture & Appliances Recommendations */}
+          {house.interior && (
+            <div className="rounded-2xl border border-[#3A5A40]/20 bg-white p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1EFE9] pb-3">
+                <div>
+                  <h3 className="text-[15px] font-bold text-[#1F2421]">
+                    Gợi ý Nội thất &amp; Thiết bị bên trong
+                  </h3>
+                  <p className="text-[12px] text-[#5C635E]">
+                    Đồng bộ phong cách {house.style} — tủ bếp, tủ quần áo, phòng ngủ, giường &amp; phòng tắm
+                  </p>
+                </div>
+                {house.interior.totalBudget && (
+                  <span className="rounded-full bg-[#E8EFE9] px-3 py-1 text-[12px] font-bold text-[#2D4632]">
+                    Dự toán nội thất: {house.interior.totalBudget}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2">
+                <InteriorCard icon="🍽️" data={house.interior.kitchen} />
+                <InteriorCard icon="🚪" data={house.interior.wardrobe} />
+                <InteriorCard icon="🛏️" data={house.interior.bedroom} />
+                <InteriorCard icon="🚿" data={house.interior.bathroom} />
+              </div>
+
+              {house.interior.livingRoom && (
+                <InteriorCard icon="🛋️" data={house.interior.livingRoom} />
+              )}
+            </div>
+          )}
+
           {/* Materials & Highlights */}
           <div className="rounded-2xl border border-[#E4E1D8] bg-white p-4 sm:p-5">
             <h3 className="mb-3 text-[14.5px] font-semibold text-[#1F2421]">
@@ -240,6 +272,31 @@ function SpecChip({ icon: Icon, label, value }) {
       </div>
       <p className="mt-1 text-[13px] font-semibold text-[#1F2421] truncate" title={value}>
         {value}
+      </p>
+    </div>
+  );
+}
+
+function InteriorCard({ icon, data }) {
+  if (!data) return null;
+  return (
+    <div className="rounded-2xl border border-[#E4E1D8] bg-[#F7F6F2]/75 p-3.5 space-y-1.5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[13.5px] font-bold text-[#1F2421] leading-snug">
+          <span className="mr-1.5">{icon}</span>
+          {data.title}
+        </p>
+        {data.cost && (
+          <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#8F6C4E] border border-[#E4E1D8]">
+            {data.cost}
+          </span>
+        )}
+      </div>
+      <p className="text-[12.5px] leading-relaxed text-[#1F2421]">
+        <span className="font-semibold text-[#3A5A40]">Thiết kế:</span> {data.design}
+      </p>
+      <p className="text-[12.5px] leading-relaxed text-[#5C635E]">
+        <span className="font-semibold text-[#7D5838]">Thiết bị / Vật tư:</span> {data.appliances}
       </p>
     </div>
   );

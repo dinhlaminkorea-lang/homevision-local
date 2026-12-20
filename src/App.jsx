@@ -21,8 +21,8 @@ const STORAGE_KEYS = {
 
 const DEFAULT_FILTERS = {
   width: 5,
-  depth: 20,
-  budget: 2800, // triệu VNĐ (2,8 tỷ)
+  depth: 12,
+  budget: 850, // triệu VNĐ (mặc định dưới 1 tỷ)
   floors: 'all',
   bedrooms: 'all',
   orientation: 'Tất cả',
@@ -53,23 +53,29 @@ export default function App() {
     }
   });
 
+  // Lọc bỏ các mẫu nhà cũ vượt quá 1 tỷ còn lưu trong localStorage
   const [extraHouses, setExtraHouses] = useState(() =>
-    readStorage(STORAGE_KEYS.extraHouses, [])
+    readStorage(STORAGE_KEYS.extraHouses, []).filter((h) => Number(h.budgetMax) <= 1000)
   );
-  const houses = [...extraHouses, ...INITIAL_HOUSES];
+  const houses = [...extraHouses, ...INITIAL_HOUSES].filter((h) => Number(h.budgetMax) <= 1000);
 
-  // Seed 2 saved items initially so Collection tab feels alive out of the box if untouched
-  const [savedIds, setSavedIds] = useState(() =>
-    readStorage(STORAGE_KEYS.savedIds, ['hv-01', 'hv-02'])
-  );
+  const [savedIds, setSavedIds] = useState(() => {
+    const raw = readStorage(STORAGE_KEYS.savedIds, ['hv-u1-01', 'hv-u1-02']);
+    const validIds = new Set(INITIAL_HOUSES.map((h) => h.id));
+    const filtered = raw.filter((id) => validIds.has(id) || id.startsWith('hv-ai-') || id.startsWith('hv-trend-u1'));
+    return filtered.length > 0 ? filtered : ['hv-u1-01', 'hv-u1-02'];
+  });
   const [notes, setNotes] = useState(() =>
     readStorage(STORAGE_KEYS.notes, {
-      'hv-01': 'Rất hợp lô đất 5×20m. Cần hỏi thêm báo giá lam nhôm giả gỗ để tối ưu bảo dưỡng.',
+      'hv-u1-02': 'Rất ưng mẫu mái bằng 60m² này. Muốn giữ tông tủ bếp gỗ sồi + trắng mờ.',
     })
   );
-  const [compareIds, setCompareIds] = useState(() =>
-    readStorage(STORAGE_KEYS.compareIds, ['hv-01', 'hv-02'])
-  );
+  const [compareIds, setCompareIds] = useState(() => {
+    const raw = readStorage(STORAGE_KEYS.compareIds, ['hv-u1-01', 'hv-u1-02']);
+    const validIds = new Set(INITIAL_HOUSES.map((h) => h.id));
+    const filtered = raw.filter((id) => validIds.has(id) || id.startsWith('hv-ai-') || id.startsWith('hv-trend-u1'));
+    return filtered.length > 0 ? filtered : ['hv-u1-01', 'hv-u1-02'];
+  });
 
   const [selectedHouse, setSelectedHouse] = useState(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -80,17 +86,17 @@ export default function App() {
   const [toast, setToast] = useState(null);
 
   const [studioSpec, setStudioSpec] = useState({
-    sourceName: 'Nhà phố Lam Gỗ An Phú',
+    sourceName: 'Nhà Cấp 4 Mái Bằng Tối Giản 60m²',
     description:
-      'Nhà 5x20m, 2 tầng, có sân trước đậu ô tô, phòng khách thông thoáng liên thông bếp, 3 phòng ngủ có giếng trời.',
+      'Nhà cấp 4 mái bằng 5x12m, 1 tầng, ngân sách dưới 650 triệu, phòng khách liên thông bếp chữ L, 2 phòng ngủ thoáng sáng.',
     width: 5,
-    depth: 20,
-    floors: 2,
-    bedrooms: 3,
-    hasParking: true,
-    style: 'Hiện đại',
-    material: 'Lam gỗ Teak, bê tông mờ & kính nhôm mảnh',
-    previewImage: '/images/modern-townhouse.jpg',
+    depth: 12,
+    floors: 1,
+    bedrooms: 2,
+    hasParking: false,
+    style: 'Tối giản / Minimalism',
+    material: 'Sơn trắng ngà kháng kiềm, cửa nhôm hệ 55 đen mờ & cửa gỗ óc chó',
+    previewImage: '/images/budget-c4-flat.jpg',
   });
 
   // Persist to localStorage

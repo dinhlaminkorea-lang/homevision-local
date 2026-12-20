@@ -142,6 +142,25 @@ export default function CollectionTab({
                   ))}
                 </tr>
                 <tr className="align-top">
+                  <td className="py-3.5 pr-4 font-semibold text-[#5C635E]">Nội thất &amp; thiết bị</td>
+                  {compareHouses.map((h) => (
+                    <td key={h.id} className="px-4 py-3.5 text-[12.5px] text-[#1F2421]">
+                      {h.interior ? (
+                        <div className="space-y-1">
+                          <p className="font-semibold text-[#3A5A40]">
+                            Dự toán: {h.interior.totalBudget}
+                          </p>
+                          <p><strong>Bếp:</strong> {h.interior.kitchen?.title}</p>
+                          <p><strong>Tủ áo:</strong> {h.interior.wardrobe?.title}</p>
+                          <p><strong>P. tắm:</strong> {h.interior.bathroom?.title}</p>
+                        </div>
+                      ) : (
+                        'Đang cập nhật'
+                      )}
+                    </td>
+                  ))}
+                </tr>
+                <tr className="align-top">
                   <td className="py-3.5 pr-4 font-semibold text-[#2D4632]">Ưu điểm</td>
                   {compareHouses.map((h) => (
                     <td key={h.id} className="px-4 py-3.5 text-[#1F2421]">

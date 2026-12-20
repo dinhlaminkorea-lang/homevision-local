@@ -36,7 +36,7 @@ export default function BudgetTab({ filters, onUpdateFilter }) {
   const [roofType, setRoofType] = useState('betong');
   const [furnitureLevel, setFurnitureLevel] = useState('tieuchuan');
   const [floorCount, setFloorCount] = useState(
-    filters.floors === 'all' ? 2 : filters.floors === '4+' ? 4 : Number(filters.floors)
+    filters.floors === 'all' ? 1 : filters.floors === '4+' ? 4 : Number(filters.floors)
   );
 
   const selectedRegion = REGIONS.find((r) => r.id === regionId) || REGIONS[0];

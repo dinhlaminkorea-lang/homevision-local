@@ -75,11 +75,11 @@ export default function ExploreTab({
       <section className="flex flex-col justify-between gap-4 border-b border-[#E4E1D8] pb-6 md:flex-row md:items-end">
         <div className="max-w-2xl">
           <h1 className="text-[28px] font-bold tracking-tight text-[#1F2421] sm:text-[34px] leading-tight">
-            Khám phá xu hướng kiến trúc Việt Nam hiện đại
+            Gợi ý nhà hiện đại dưới 1 tỷ kèm nội thất &amp; thiết bị
           </h1>
           <p className="mt-2 text-[14.5px] leading-relaxed text-[#5C635E]">
-            Chọn diện tích đất, ngân sách và gu thẩm mỹ để lọc ngay các mẫu nhà bền dáng,
-            đề xuất vật liệu thực tế và chuyển thẳng sang phác thảo mặt bằng 2D/3D.
+            Chuyên biệt các mẫu nhà tối ưu chi phí từ 350 triệu đến dưới 1 tỷ VNĐ — mỗi căn đều kèm
+            đề xuất chi tiết tủ chén bát, bếp, tủ quần áo, phòng ngủ, giường và phòng tắm.
           </p>
         </div>
 
@@ -173,39 +173,45 @@ export default function ExploreTab({
                 htmlFor="budget-slider"
                 className="text-[12.5px] font-semibold text-[#1F2421]"
               >
-                Ngân sách dự kiến
+                Ngân sách (tối đa 1 tỷ)
               </label>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onUpdateFilter('budget', 700)}
-                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ${
-                    filters.budget <= 700
-                      ? 'bg-[#3A5A40] text-white'
-                      : 'bg-[#E8EFE9] text-[#2D4632] hover:bg-[#3A5A40] hover:text-white'
-                  }`}
-                >
-                  ≤ 700tr
-                </button>
-                <span className="text-[13px] font-bold text-[#3A5A40]">
-                  {formatVND(filters.budget)}
-                </span>
-              </div>
+              <span className="text-[13px] font-bold text-[#3A5A40]">
+                {formatVND(filters.budget)}
+              </span>
             </div>
             <input
               id="budget-slider"
               type="range"
-              min={350}
-              max={6500}
-              step={50}
-              value={filters.budget}
+              min={300}
+              max={1000}
+              step={25}
+              value={Math.min(1000, Math.max(300, filters.budget))}
               onChange={(e) => onUpdateFilter('budget', Number(e.target.value))}
               className="studio-slider w-full mt-2"
             />
-            <div className="flex justify-between text-[11px] text-[#5C635E]">
-              <span>350 triệu</span>
-              <span>3,5 tỷ</span>
-              <span>6,5 tỷ</span>
+            <div className="flex items-center justify-between gap-1 text-[11px] text-[#5C635E]">
+              <span>300 triệu</span>
+              <div className="flex gap-1">
+                {[
+                  { val: 500, label: '≤500tr' },
+                  { val: 700, label: '≤700tr' },
+                  { val: 1000, label: '≤1 tỷ' },
+                ].map((preset) => (
+                  <button
+                    key={preset.val}
+                    type="button"
+                    onClick={() => onUpdateFilter('budget', preset.val)}
+                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ${
+                      filters.budget === preset.val
+                        ? 'bg-[#3A5A40] text-white'
+                        : 'bg-[#E8EFE9] text-[#2D4632] hover:bg-[#3A5A40] hover:text-white'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <span>1 tỷ</span>
             </div>
           </div>
 
@@ -464,6 +470,14 @@ export default function ExploreTab({
                       </span>
                     ))}
                   </div>
+
+                  {/* Interior package teaser */}
+                  {house.interior && (
+                    <div className="mt-3 rounded-xl border border-[#3A5A40]/15 bg-[#E8EFE9]/55 px-3 py-2 text-[11.5px] text-[#2D4632]">
+                      <span className="font-semibold">Kèm gợi ý nội thất &amp; thiết bị:</span>{' '}
+                      bếp, tủ áo, giường, phòng tắm ({house.interior.totalBudget})
+                    </div>
+                  )}
 
                   {/* Actions */}
                   <div className="mt-auto grid grid-cols-2 gap-2.5 pt-5">
