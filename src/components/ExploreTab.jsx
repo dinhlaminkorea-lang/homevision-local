@@ -61,10 +61,11 @@ export default function ExploreTab({
   const sortedHouses = useMemo(() => {
     const score = { fit: 0, optimize: 1, over: 2 };
     return [...filteredHouses].sort((a, b) => {
-      if (a.isNew !== b.isNew) return a.isNew ? -1 : 1;
       const fa = score[evaluateBudgetFit(a.budgetMin, a.budgetMax, filters.budget)];
       const fb = score[evaluateBudgetFit(b.budgetMin, b.budgetMax, filters.budget)];
-      return fa - fb;
+      if (fa !== fb) return fa - fb;
+      if (a.isNew !== b.isNew) return a.isNew ? -1 : 1;
+      return a.budgetMin - b.budgetMin;
     });
   }, [filteredHouses, filters.budget]);
 
@@ -167,29 +168,42 @@ export default function ExploreTab({
 
           {/* Budget Slider */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="budget-slider"
                 className="text-[12.5px] font-semibold text-[#1F2421]"
               >
                 Ngân sách dự kiến
               </label>
-              <span className="text-[13px] font-bold text-[#3A5A40]">
-                {formatVND(filters.budget)}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onUpdateFilter('budget', 700)}
+                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition cursor-pointer ${
+                    filters.budget <= 700
+                      ? 'bg-[#3A5A40] text-white'
+                      : 'bg-[#E8EFE9] text-[#2D4632] hover:bg-[#3A5A40] hover:text-white'
+                  }`}
+                >
+                  ≤ 700tr
+                </button>
+                <span className="text-[13px] font-bold text-[#3A5A40]">
+                  {formatVND(filters.budget)}
+                </span>
+              </div>
             </div>
             <input
               id="budget-slider"
               type="range"
-              min={800}
+              min={350}
               max={6500}
-              step={100}
+              step={50}
               value={filters.budget}
               onChange={(e) => onUpdateFilter('budget', Number(e.target.value))}
               className="studio-slider w-full mt-2"
             />
             <div className="flex justify-between text-[11px] text-[#5C635E]">
-              <span>800 triệu</span>
+              <span>350 triệu</span>
               <span>3,5 tỷ</span>
               <span>6,5 tỷ</span>
             </div>
