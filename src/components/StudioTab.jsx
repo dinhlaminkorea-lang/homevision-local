@@ -289,6 +289,10 @@ export default function StudioTab({
           [angle.id]: result,
         }));
         successCount += 1;
+
+        if (i < CAMERA_ANGLES.length - 1) {
+          await new Promise((r) => setTimeout(r, 1200));
+        }
       }
 
       onNotify?.(`Hoàn tất render AI đồng bộ ${successCount}/4 góc nhìn trực tiếp trên app!`);

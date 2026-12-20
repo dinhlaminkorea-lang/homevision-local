@@ -182,9 +182,20 @@ export async function editImageWithGemini(
     lastError = new Error(
       `Lỗi chỉnh sửa (${response.status} - ${model})${detail ? `: ${detail.slice(0, 150)}` : ''}`
     );
-    if (response.status !== 404 && response.status !== 503 && response.status !== 400) {
+    if (
+      response.status !== 404 &&
+      response.status !== 503 &&
+      response.status !== 400 &&
+      response.status !== 429
+    ) {
       throw lastError;
     }
+  }
+
+  if (lastError && lastError.message.includes('(429')) {
+    throw new Error(
+      'API Key đã hết quota tạo ảnh (429) trên cả 3 model Nano Banana. Vui lòng kiểm tra hạn mức / bật Billing (Pay-as-you-go) tại https://aistudio.google.com/ hoặc chờ vài phút rồi thử lại.'
+    );
   }
 
   throw lastError || new Error('Không thể chỉnh sửa ảnh qua Gemini API.');
@@ -230,7 +241,7 @@ async function callGeminiWithFallback(apiKey, payload) {
       `Lỗi Gemini API (${response.status} - ${model})${detail ? `: ${detail.slice(0, 140)}` : ''}`
     );
 
-    if (response.status !== 404 && response.status !== 503) {
+    if (response.status !== 404 && response.status !== 503 && response.status !== 429) {
       throw lastError;
     }
   }
@@ -330,10 +341,21 @@ export async function generateImageWithGemini(
       `Lỗi render (${response.status} - ${model})${detail ? `: ${detail.slice(0, 160)}` : ''}`
     );
 
-    // Nếu model không tồn tại (404), quá tải (503) hoặc không hỗ trợ imageConfig (400), thử model tiếp theo
-    if (response.status !== 404 && response.status !== 503 && response.status !== 400) {
+    // Nếu model không tồn tại (404), quá tải (503), không hỗ trợ tham số (400) hoặc hết quota/rate-limit (429), thử model tiếp theo
+    if (
+      response.status !== 404 &&
+      response.status !== 503 &&
+      response.status !== 400 &&
+      response.status !== 429
+    ) {
       throw lastError;
     }
+  }
+
+  if (lastError && lastError.message.includes('(429')) {
+    throw new Error(
+      'API Key đã hết quota tạo ảnh (429) trên cả 3 model Nano Banana. Vui lòng kiểm tra hạn mức / bật Billing (Pay-as-you-go) tại https://aistudio.google.com/ hoặc chờ vài phút rồi thử lại.'
+    );
   }
 
   throw lastError || new Error('Không thể tạo ảnh phối cảnh 3D từ Gemini API.');
