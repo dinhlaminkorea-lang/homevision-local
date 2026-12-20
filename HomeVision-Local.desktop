@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=HomeVision Local
+Comment=Trợ lý Kiến trúc & Xây nhà Thông minh
+Exec=/home/antigravity/homevision-local/start-homevision.sh
+Icon=/home/antigravity/homevision-local/public/homevision-icon.svg
+Terminal=true
+Categories=Graphics;Utility;
