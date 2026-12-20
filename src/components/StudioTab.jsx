@@ -198,11 +198,10 @@ export default function StudioTab({
 
   // Render đồng bộ cả 4 góc nhìn trực tiếp trên app (Chính diện trước, 3 góc sau tham chiếu lại góc Chính diện)
   const handleRenderAllAngles = async () => {
+    setViewMode('grid');
     if (!hasApiKey) {
-      setViewMode('grid');
-      onOpenSettings?.();
       onNotify?.(
-        'Vui lòng nhập Gemini API Key để render ảnh AI trực tiếp (đang hiển thị 4 góc tham chiếu).',
+        'Đang hiển thị ngay 4 góc phối cảnh tham chiếu. Bấm "Nhập API Key" để Gemini AI vẽ lại ảnh mới theo đúng mô tả của bạn!',
         'info'
       );
       return;
