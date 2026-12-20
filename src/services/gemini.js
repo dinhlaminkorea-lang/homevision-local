@@ -15,6 +15,37 @@ const GEMINI_MODELS = [
   'gemini-2.5-flash',
 ];
 
+export const CAMERA_ANGLES = [
+  {
+    id: 'front',
+    label: 'Chính diện',
+    shortDesc: 'Mặt tiền, cổng & gara',
+    viTag: 'Góc chụp chính diện ngang tầm mắt (front elevation eye-level)',
+    enTag: 'straight-on eye-level front elevation architectural photograph showing full facade, gate, and street context',
+  },
+  {
+    id: 'three_quarter',
+    label: 'Nghiêng 3/4',
+    shortDesc: 'Chiều sâu & hình khối',
+    viTag: 'Góc phối cảnh nghiêng 3/4 từ góc đường (three-quarter hero perspective)',
+    enTag: 'dramatic three-quarter corner perspective (3/4 view) showing architectural depth, cantilevered volumes, side elevation, and greenery',
+  },
+  {
+    id: 'aerial',
+    label: 'Trên cao',
+    shortDesc: 'Mái, giếng trời & sân vườn',
+    viTag: 'Góc nhìn flycam từ trên cao 45° (aerial bird’s-eye view)',
+    enTag: 'elevated 45-degree aerial drone bird-eye view revealing the rooftop garden, central glass skylight atrium, shaded terrace, and driveway layout',
+  },
+  {
+    id: 'courtyard',
+    label: 'Sân trong',
+    shortDesc: 'Khách – Bếp & giếng trời',
+    viTag: 'Góc nội thất mở nhìn ra sân trong và giếng trời (interior-to-courtyard view)',
+    enTag: 'interior-to-courtyard architectural view looking through wide sliding glass doors from an open living and dining area into a sunlit tropical atrium garden',
+  },
+];
+
 function getFallbackImageByStyle(style = '') {
   const s = style.toLowerCase();
   if (s.includes('tropical') || s.includes('nhiệt đới')) return '/images/tropical-townhouse.jpg';
@@ -65,7 +96,6 @@ async function callGeminiWithFallback(apiKey, payload) {
       `Lỗi Gemini API (${response.status} - ${model})${detail ? `: ${detail.slice(0, 140)}` : ''}`
     );
 
-    // Chỉ thử model tiếp theo khi model hiện tại không khả dụng (404) hoặc quá tải tạm thời (503)
     if (response.status !== 404 && response.status !== 503) {
       throw lastError;
     }
@@ -137,7 +167,7 @@ Chỉ trả về JSON hợp lệ (mảng 2 phần tử), không kèm giải thí
 }
 
 /**
- * Gọi Gemini để tạo mô tả & prompt phối cảnh 3D chuyên sâu (VI + EN)
+ * Gọi Gemini để tạo bộ prompt phối cảnh 3D cho 4 góc nhìn khác nhau (VI + EN)
  */
 export async function generateEnhanced3DPrompt(apiKey, spec) {
   const prompt = `Bạn là chuyên gia AI Architectural Visualization.
@@ -145,9 +175,13 @@ Dựa trên mô tả ngôi nhà Việt Nam sau:
 "${spec.description}"
 Thông số: Mặt tiền ${spec.width}m x sâu ${spec.depth}m, ${spec.floors} tầng, phong cách ${spec.style}, vật liệu nhấn ${spec.material}.
 
-Trả về JSON gồm đúng 2 trường:
-- "vi": Prompt mô tả phối cảnh 3D ngoại thất bằng tiếng Việt cực kỳ giàu hình ảnh (ánh sáng, vật liệu, cây xanh, bối cảnh).
-- "en": Prompt tiếng Anh tối ưu cho Imagen / Midjourney / Nano Banana (photorealistic architectural photography, camera angle, lighting, materials, 8k, no text).`;
+Hãy tạo bộ prompt đồng bộ kiến trúc (giữ nguyên cùng 1 vật liệu, màu sắc, tỷ lệ nhà) cho ĐÚNG 4 góc nhìn. Trả về JSON với cấu trúc:
+{
+  "front": { "vi": "prompt góc chính diện tiếng Việt", "en": "front elevation prompt in English" },
+  "three_quarter": { "vi": "prompt góc nghiêng 3/4 tiếng Việt", "en": "3/4 corner perspective prompt in English" },
+  "aerial": { "vi": "prompt góc nhìn flycam từ trên cao 45 độ tiếng Việt", "en": "aerial bird's-eye view prompt in English" },
+  "courtyard": { "vi": "prompt góc nội thất mở nhìn ra sân trong/giếng trời tiếng Việt", "en": "interior-to-courtyard prompt in English" }
+}`;
 
   return callGeminiWithFallback(apiKey, {
     contents: [{ parts: [{ text: prompt }] }],

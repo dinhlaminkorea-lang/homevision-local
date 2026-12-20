@@ -8,10 +8,14 @@ import {
   Sparkles,
   Wand2,
   Loader2,
+  Grid2x2,
+  Maximize2,
+  X,
+  Camera,
 } from 'lucide-react';
 import FloorPlanSVG from './FloorPlanSVG';
 import { HOUSE_STYLES } from '../data/constants';
-import { generateEnhanced3DPrompt } from '../services/gemini';
+import { CAMERA_ANGLES, generateEnhanced3DPrompt } from '../services/gemini';
 
 function getPreviewImage(style) {
   if (style === 'Tropical / Nhiệt đới') return '/images/tropical-villa.jpg';
@@ -30,10 +34,12 @@ export default function StudioTab({
   onNotify,
 }) {
   const [activeFloor, setActiveFloor] = useState(1);
+  const [activeAngleId, setActiveAngleId] = useState('front');
+  const [viewMode, setViewMode] = useState('single'); // 'single' | 'grid'
+  const [lightboxAngle, setLightboxAngle] = useState(null);
   const [copiedLang, setCopiedLang] = useState(null);
-  const [aiPrompts, setAiPrompts] = useState(null);
+  const [aiAnglePrompts, setAiAnglePrompts] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [showRenderOverlay, setShowRenderOverlay] = useState(false);
   const svgRef = useRef(null);
 
   const floorOptions = useMemo(
@@ -41,37 +47,61 @@ export default function StudioTab({
     [studioSpec.floors]
   );
 
-  // Sync activeFloor if user reduces total floors
   const safeFloor = Math.min(activeFloor, floorOptions[floorOptions.length - 1]);
+  const frontPreviewImage = studioSpec.previewImage || getPreviewImage(studioSpec.style);
 
-  const localPromptVi = useMemo(() => {
-    const parkingText = studioSpec.hasParking
+  // Build 4 distinct camera views with matching images and angle-specific VI/EN prompts
+  const angleViews = useMemo(() => {
+    const parkingVi = studioSpec.hasParking
       ? 'có khoảng sân trước hoặc gara đậu ô tô gọn gàng'
       : 'khoảng sân vườn xanh mát phía trước';
-    return `Phối cảnh 3D ngoại thất ngôi nhà Việt Nam ${studioSpec.floors} tầng phong cách ${studioSpec.style}, mặt tiền ${studioSpec.width}m × chiều sâu ${studioSpec.depth}m, ${parkingText}. Vật liệu chủ đạo: ${studioSpec.material}. Ban công trồng cây xanh nhiệt đới, cửa kính khung nhôm mảnh đón sáng tự nhiên, ánh sáng hoàng hôn dịu ấm, góc chụp kiến trúc tạp chí Architectural Digest, siêu thực tế, sắc nét.`;
-  }, [studioSpec]);
-
-  const localPromptEn = useMemo(() => {
     const parkingEn = studioSpec.hasParking
       ? 'with integrated ground-floor car parking courtyard'
       : 'with serene front pebble garden';
-    return `Photorealistic architectural photography of a ${studioSpec.floors}-story modern Vietnamese house in ${studioSpec.style} style, ${studioSpec.width}m wide facade by ${studioSpec.depth}m deep, ${parkingEn}, main materials: ${studioSpec.material}, lush tropical greenery on balconies, slim-frame aluminum sliding glass doors, warm golden afternoon light, quiet clean streetscape, Architectural Digest aesthetic, 8k resolution, crisp detail, no text, no watermark.`;
-  }, [studioSpec]);
 
-  const promptVi = aiPrompts?.vi || localPromptVi;
-  const promptEn = aiPrompts?.en || localPromptEn;
+    const imageMap = {
+      front: frontPreviewImage,
+      three_quarter: '/images/angle-34-perspective.jpg',
+      aerial: '/images/angle-aerial-birdseye.jpg',
+      courtyard: '/images/angle-courtyard-rear.jpg',
+    };
 
-  const previewImage = studioSpec.previewImage || getPreviewImage(studioSpec.style);
+    return CAMERA_ANGLES.map((angle) => {
+      const localVi = `${angle.viTag} của ngôi nhà Việt Nam ${studioSpec.floors} tầng phong cách ${studioSpec.style}, mặt tiền ${studioSpec.width}m × chiều sâu ${studioSpec.depth}m, ${parkingVi}. Vật liệu chủ đạo đồng nhất: ${studioSpec.material}. Ánh sáng tự nhiên dịu ấm, cây xanh nhiệt đới, phong cách Architectural Digest, siêu thực tế, sắc nét.`;
+      const localEn = `Photorealistic architectural photography, ${angle.enTag} of a ${studioSpec.floors}-story modern Vietnamese house in ${studioSpec.style} style, ${studioSpec.width}m wide by ${studioSpec.depth}m deep, ${parkingEn}, consistent materials: ${studioSpec.material}, warm golden afternoon light, Architectural Digest aesthetic, 8k resolution, no text, no watermark.`;
 
-  const handleCopy = async (text, lang) => {
+      const aiSet = aiAnglePrompts?.[angle.id];
+      return {
+        ...angle,
+        image: imageMap[angle.id] || frontPreviewImage,
+        promptVi: aiSet?.vi || localVi,
+        promptEn: aiSet?.en || localEn,
+        isAiEnhanced: Boolean(aiSet?.vi || aiSet?.en),
+      };
+    });
+  }, [studioSpec, frontPreviewImage, aiAnglePrompts]);
+
+  const currentView = angleViews.find((v) => v.id === activeAngleId) || angleViews[0];
+
+  const handleCopy = async (text, langKey, label) => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedLang(lang);
-      onNotify?.(`Đã sao chép Prompt 3D (${lang === 'vi' ? 'Tiếng Việt' : 'Tiếng Anh'})!`);
+      setCopiedLang(langKey);
+      onNotify?.(`Đã sao chép ${label}!`);
       setTimeout(() => setCopiedLang(null), 2000);
     } catch {
-      onNotify?.('Không thể tự động sao chép, vui lòng chọn và nhấn Ctrl+C.');
+      onNotify?.('Không thể tự động sao chép, vui lòng chọn và nhấn Ctrl+C.', 'info');
     }
+  };
+
+  const handleCopyAllAngles = () => {
+    const bundle = angleViews
+      .map(
+        (v, idx) =>
+          `[${idx + 1}. ${v.label.toUpperCase()} - ${v.shortDesc}]\nEN: ${v.promptEn}\nVI: ${v.promptVi}`
+      )
+      .join('\n\n');
+    handleCopy(bundle, 'all', 'trọn bộ Prompt 4 góc nhìn');
   };
 
   const handleDownloadSVG = () => {
@@ -98,7 +128,7 @@ export default function StudioTab({
     img.onload = () => {
       const canvas = document.createElement('canvas');
       canvas.width = 1520;
-      canvas.height = 760;
+      canvas.height = 820;
       const ctx = canvas.getContext('2d');
       ctx.fillStyle = '#FCFBF8';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -116,17 +146,18 @@ export default function StudioTab({
 
   const handleRender3D = async () => {
     setIsGenerating(true);
-    setShowRenderOverlay(true);
     try {
       if (apiKey && apiKey.trim().length > 8) {
         const result = await generateEnhanced3DPrompt(apiKey, studioSpec);
-        setAiPrompts(result);
-        onNotify?.('AI đã tối ưu Prompt 3D chuyên sâu và cập nhật bản phối cảnh!');
+        setAiAnglePrompts(result);
+        setViewMode('grid');
+        onNotify?.('AI đã tối ưu trọn bộ 4 góc nhìn phối cảnh 3D (VI & EN)!');
       } else {
-        await new Promise((r) => setTimeout(r, 700));
-        setAiPrompts(null);
+        await new Promise((r) => setTimeout(r, 650));
+        setAiAnglePrompts(null);
+        setViewMode('grid');
         onNotify?.(
-          'Đang hiển thị phối cảnh 3D mẫu chất lượng cao. Nhập Gemini API Key để kích hoạt AI nâng cấp Prompt!'
+          'Đã mở lưới 4 góc nhìn tham chiếu! Nhập Gemini API Key để AI cá nhân hóa chi tiết từng góc.'
         );
       }
     } catch (err) {
@@ -145,7 +176,7 @@ export default function StudioTab({
             Studio Thiết kế (Sơ đồ 2D &amp; Phối cảnh 3D)
           </h1>
           <p className="mt-1.5 text-[14.5px] text-[#5C635E]">
-            Phác thảo nhanh mặt bằng công năng 2D tương tác, xuất SVG/PNG và tạo bộ Prompt kiến trúc 3D chuẩn studio.
+            Phác thảo nhanh mặt bằng 2D tương tác, xem phối cảnh 3D đa góc nhìn (Chính diện, 3/4, Trên cao, Sân trong) và xuất Prompt AI.
           </p>
         </div>
 
@@ -283,17 +314,17 @@ export default function StudioTab({
         </div>
       </section>
 
-      {/* Main Workspace: 2D Floor Plan & 3D Render */}
+      {/* Main Workspace: 2D Floor Plan & Multi-Angle 3D Render */}
       <div className="grid gap-6 xl:grid-cols-12">
         {/* 2D Interactive Blueprint */}
-        <section className="rounded-3xl border border-[#E4E1D8] bg-white p-5 studio-shadow sm:p-6 xl:col-span-7 flex flex-col">
+        <section className="rounded-3xl border border-[#E4E1D8] bg-white p-5 studio-shadow sm:p-6 xl:col-span-6 flex flex-col">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-[16px] font-semibold text-[#1F2421]">
-                Bản vẽ sơ đồ công năng 2D (SVG tương tác)
+                Bản vẽ sơ đồ công năng 2D (SVG)
               </h2>
               <p className="text-[12.5px] text-[#5C635E]">
-                Tự động bố trí Sân/Gara, Khách, Bếp, Phòng ngủ, WC, Cầu thang &amp; Giếng trời
+                Sân/Gara, Khách, Bếp, Phòng ngủ, WC, Cầu thang &amp; Giếng trời
               </p>
             </div>
 
@@ -327,7 +358,6 @@ export default function StudioTab({
             />
           </div>
 
-          {/* Export Actions */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap gap-3 text-[11.5px] text-[#5C635E]">
               <span className="inline-flex items-center gap-1.5">
@@ -365,121 +395,304 @@ export default function StudioTab({
           </div>
         </section>
 
-        {/* 3D AI Render & Prompt Generator */}
-        <section className="rounded-3xl border border-[#E4E1D8] bg-white p-5 studio-shadow sm:p-6 xl:col-span-5 flex flex-col gap-5">
-          <div className="flex items-center justify-between gap-2">
+        {/* Multi-Angle 3D Perspective Studio */}
+        <section className="rounded-3xl border border-[#E4E1D8] bg-white p-5 studio-shadow sm:p-6 xl:col-span-6 flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[16px] font-semibold text-[#1F2421]">
-                Phối cảnh 3D &amp; AI Prompt Generator
+              <h2 className="flex items-center gap-2 text-[16px] font-semibold text-[#1F2421]">
+                <Camera className="h-4.5 w-4.5 text-[#3A5A40]" />
+                Phối cảnh 3D đa góc nhìn (4 góc)
               </h2>
               <p className="text-[12.5px] text-[#5C635E]">
-                Tối ưu cho Imagen / Midjourney / Nano Banana
+                Chính diện • Nghiêng 3/4 • Trên cao • Sân trong
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleRender3D}
-              disabled={isGenerating}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#3A5A40] px-4 py-2 text-[13px] font-semibold text-white transition hover:bg-[#2D4632] disabled:opacity-60 cursor-pointer"
-            >
-              {isGenerating ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Wand2 className="h-4 w-4" />
-              )}
-              {isGenerating ? 'Đang xử lý...' : 'Render phối cảnh 3D'}
-            </button>
-          </div>
 
-          {/* 3D Preview Box */}
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#E4E1D8] bg-[#1F2421]">
-            <img
-              src={previewImage}
-              alt="Phối cảnh 3D ngoại thất"
-              className={`h-full w-full object-cover transition duration-500 ${
-                isGenerating ? 'scale-105 opacity-70 blur-[1px]' : 'opacity-100'
-              }`}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#1F2421]/75 via-transparent to-transparent" />
-            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 text-white">
-              <div className="text-[12px]">
-                <p className="font-semibold">
-                  {studioSpec.style} • {studioSpec.floors} tầng ({studioSpec.width}×{studioSpec.depth}m)
-                </p>
-                <p className="text-white/75 text-[11px]">
-                  {showRenderOverlay && aiPrompts
-                    ? 'Prompt đã tối ưu bằng Gemini AI'
-                    : 'Ảnh phối cảnh tham chiếu chất lượng cao'}
-                </p>
-              </div>
-              {!apiKey && (
+            <div className="flex items-center gap-2">
+              <div className="flex rounded-full bg-[#F7F6F2] p-0.5 border border-[#E4E1D8]">
                 <button
                   type="button"
-                  onClick={onOpenSettings}
-                  className="rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-medium backdrop-blur hover:bg-white/30 cursor-pointer"
+                  onClick={() => setViewMode('single')}
+                  title="Xem từng góc lớn"
+                  className={`rounded-full px-2.5 py-1.5 text-[11.5px] font-semibold transition cursor-pointer ${
+                    viewMode === 'single'
+                      ? 'bg-white text-[#1F2421] shadow-sm'
+                      : 'text-[#5C635E] hover:text-[#1F2421]'
+                  }`}
                 >
-                  Kết nối AI
+                  Xem lớn
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  title="Xem lưới 4 góc nhìn"
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11.5px] font-semibold transition cursor-pointer ${
+                    viewMode === 'grid'
+                      ? 'bg-white text-[#1F2421] shadow-sm'
+                      : 'text-[#5C635E] hover:text-[#1F2421]'
+                  }`}
+                >
+                  <Grid2x2 className="h-3.5 w-3.5" />
+                  4 góc
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleRender3D}
+                disabled={isGenerating}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#3A5A40] px-3.5 py-2 text-[12.5px] font-semibold text-white transition hover:bg-[#2D4632] disabled:opacity-60 cursor-pointer"
+              >
+                {isGenerating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3.5 w-3.5" />
+                )}
+                {isGenerating ? 'Đang tạo...' : 'Render 4 góc'}
+              </button>
             </div>
           </div>
 
-          {/* VI Prompt */}
-          <div className="rounded-2xl bg-[#F7F6F2] p-3.5">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-wider text-[#3A5A40]">
-                <Sparkles className="h-3.5 w-3.5" />
-                Prompt Tiếng Việt
+          {/* Gallery Area */}
+          {viewMode === 'grid' ? (
+            <div className="grid grid-cols-2 gap-3">
+              {angleViews.map((angle) => {
+                const isSelected = angle.id === currentView.id;
+                return (
+                  <button
+                    key={angle.id}
+                    type="button"
+                    onClick={() => setActiveAngleId(angle.id)}
+                    className={`group relative aspect-[4/3] overflow-hidden rounded-2xl border-2 text-left transition cursor-pointer ${
+                      isSelected
+                        ? 'border-[#3A5A40] shadow-md'
+                        : 'border-[#E4E1D8] hover:border-[#B08968]'
+                    }`}
+                  >
+                    <img
+                      src={angle.image}
+                      alt={angle.label}
+                      className={`h-full w-full object-cover transition duration-500 group-hover:scale-[1.04] ${
+                        isGenerating ? 'opacity-65 blur-[1px]' : ''
+                      }`}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#1F2421]/80 via-transparent to-transparent" />
+                    <span
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLightboxAngle(angle);
+                      }}
+                      title="Phóng to góc nhìn này"
+                      className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-white/85 text-[#1F2421] opacity-0 transition group-hover:opacity-100 hover:bg-white"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    </span>
+                    <div className="absolute bottom-2 left-2.5 right-2.5 text-white">
+                      <p className="text-[12.5px] font-bold leading-tight">{angle.label}</p>
+                      <p className="text-[10.5px] text-white/80">{angle.shortDesc}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {/* Large Active Render */}
+              <div className="group relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#E4E1D8] bg-[#1F2421]">
+                <img
+                  src={currentView.image}
+                  alt={currentView.label}
+                  className={`h-full w-full object-cover transition duration-500 ${
+                    isGenerating ? 'scale-105 opacity-70 blur-[1px]' : 'opacity-100'
+                  }`}
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1F2421]/80 via-transparent to-transparent" />
+
+                <button
+                  type="button"
+                  onClick={() => setLightboxAngle(currentView)}
+                  aria-label="Phóng to ảnh"
+                  className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-white/88 text-[#1F2421] shadow backdrop-blur transition hover:bg-white cursor-pointer"
+                >
+                  <Maximize2 className="h-4 w-4" />
+                </button>
+
+                <div className="absolute bottom-3 left-3.5 right-3.5 flex items-end justify-between gap-2 text-white">
+                  <div>
+                    <span className="inline-block rounded-full bg-[#3A5A40]/90 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider mb-1">
+                      Góc: {currentView.label}
+                    </span>
+                    <p className="text-[12.5px] font-medium text-white/90">
+                      {currentView.shortDesc} • {studioSpec.style} ({studioSpec.width}×{studioSpec.depth}m)
+                    </p>
+                  </div>
+                  {!apiKey && (
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-medium backdrop-blur hover:bg-white/30 cursor-pointer shrink-0"
+                    >
+                      Kết nối AI
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 4-Angle Thumbnail Strip */}
+              <div className="grid grid-cols-4 gap-2">
+                {angleViews.map((angle) => {
+                  const active = angle.id === currentView.id;
+                  return (
+                    <button
+                      key={angle.id}
+                      type="button"
+                      onClick={() => setActiveAngleId(angle.id)}
+                      className={`group overflow-hidden rounded-xl border-2 text-left transition cursor-pointer ${
+                        active
+                          ? 'border-[#3A5A40] bg-[#E8EFE9]/60'
+                          : 'border-[#E4E1D8] bg-[#F7F6F2] hover:border-[#B08968]'
+                      }`}
+                    >
+                      <div className="aspect-[4/3] w-full overflow-hidden">
+                        <img
+                          src={angle.image}
+                          alt={angle.label}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                      <p
+                        className={`px-1.5 py-1 text-center text-[11px] font-semibold truncate ${
+                          active ? 'text-[#2D4632]' : 'text-[#5C635E]'
+                        }`}
+                      >
+                        {angle.label}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Selected Angle Prompts */}
+          <div className="space-y-2.5 border-t border-[#F1EFE9] pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#1F2421]">
+                <Sparkles className="h-3.5 w-3.5 text-[#3A5A40]" />
+                Prompt góc “{currentView.label}”
+                {currentView.isAiEnhanced && (
+                  <span className="rounded-full bg-[#E8EFE9] px-2 py-0.5 text-[10px] font-semibold text-[#2D4632]">
+                    AI Tối ưu
+                  </span>
+                )}
               </span>
+
               <button
                 type="button"
-                onClick={() => handleCopy(promptVi, 'vi')}
-                className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#1F2421] shadow-sm transition hover:text-[#3A5A40] cursor-pointer"
+                onClick={handleCopyAllAngles}
+                className="inline-flex items-center gap-1 rounded-full border border-[#E4E1D8] bg-[#F7F6F2] px-2.5 py-1 text-[11.5px] font-semibold text-[#1F2421] transition hover:border-[#3A5A40] hover:text-[#3A5A40] cursor-pointer"
               >
-                {copiedLang === 'vi' ? (
+                {copiedLang === 'all' ? (
                   <>
                     <Check className="h-3 w-3 text-[#3A5A40]" />
-                    Đã copy
+                    Đã copy 4 góc
                   </>
                 ) : (
                   <>
                     <Copy className="h-3 w-3" />
-                    Copy
+                    Copy cả 4 góc
                   </>
                 )}
               </button>
             </div>
-            <p className="text-[12.5px] leading-relaxed text-[#5C635E]">{promptVi}</p>
-          </div>
 
-          {/* EN Prompt */}
-          <div className="rounded-2xl bg-[#F4EDE6]/70 p-3.5">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[11.5px] font-semibold uppercase tracking-wider text-[#7D5838]">
-                Prompt Tiếng Anh (Midjourney / Imagen)
-              </span>
-              <button
-                type="button"
-                onClick={() => handleCopy(promptEn, 'en')}
-                className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#1F2421] shadow-sm transition hover:text-[#7D5838] cursor-pointer"
-              >
-                {copiedLang === 'en' ? (
-                  <>
-                    <Check className="h-3 w-3 text-[#3A5A40]" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3" />
-                    Copy Prompt 3D
-                  </>
-                )}
-              </button>
+            <div className="rounded-2xl bg-[#F7F6F2] p-3">
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#3A5A40]">
+                  Tiếng Việt
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopy(currentView.promptVi, 'vi', `Prompt góc ${currentView.label} (VI)`)
+                  }
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#1F2421] shadow-sm transition hover:text-[#3A5A40] cursor-pointer"
+                >
+                  {copiedLang === 'vi' ? <Check className="h-3 w-3 text-[#3A5A40]" /> : <Copy className="h-3 w-3" />}
+                  {copiedLang === 'vi' ? 'Đã copy' : 'Copy'}
+                </button>
+              </div>
+              <p className="text-[12px] leading-relaxed text-[#5C635E]">{currentView.promptVi}</p>
             </div>
-            <p className="text-[12.5px] leading-relaxed text-[#5C635E]">{promptEn}</p>
+
+            <div className="rounded-2xl bg-[#F4EDE6]/70 p-3">
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#7D5838]">
+                  Tiếng Anh (Imagen / Midjourney)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopy(currentView.promptEn, 'en', `Prompt góc ${currentView.label} (EN)`)
+                  }
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#1F2421] shadow-sm transition hover:text-[#7D5838] cursor-pointer"
+                >
+                  {copiedLang === 'en' ? <Check className="h-3 w-3 text-[#3A5A40]" /> : <Copy className="h-3 w-3" />}
+                  {copiedLang === 'en' ? 'Copied' : 'Copy Prompt 3D'}
+                </button>
+              </div>
+              <p className="text-[12px] leading-relaxed text-[#5C635E]">{currentView.promptEn}</p>
+            </div>
           </div>
         </section>
       </div>
+
+      {/* Lightbox Zoom Modal */}
+      {lightboxAngle && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2421]/80 p-4 backdrop-blur-sm"
+          onClick={() => setLightboxAngle(null)}
+        >
+          <div
+            className="relative w-full max-w-4xl overflow-hidden rounded-3xl bg-[#1F2421] shadow-2xl animate-fade-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxAngle(null)}
+              aria-label="Đóng ảnh phóng to"
+              className="absolute right-4 top-4 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#1F2421] shadow hover:bg-white cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={lightboxAngle.image}
+              alt={lightboxAngle.label}
+              className="max-h-[78vh] w-full object-contain bg-[#111513]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-white border-t border-white/10">
+              <div>
+                <p className="text-[15px] font-bold">
+                  Góc nhìn: {lightboxAngle.label} — {lightboxAngle.shortDesc}
+                </p>
+                <p className="text-[12px] text-white/70">
+                  {studioSpec.style} • {studioSpec.floors} tầng ({studioSpec.width}×{studioSpec.depth}m)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleCopy(lightboxAngle.promptEn, 'lb', `Prompt góc ${lightboxAngle.label} (EN)`)
+                }
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#3A5A40] px-4 py-2 text-[12.5px] font-semibold text-white hover:bg-[#2D4632] cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy Prompt 3D
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
