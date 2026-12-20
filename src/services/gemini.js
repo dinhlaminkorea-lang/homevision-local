@@ -372,13 +372,13 @@ Hãy đề xuất ĐÚNG 2 mẫu nhà mới độc đáo, bền dáng, BẮT BU�
 - Số tầng ưu tiên: ${filters.floors === 'all' ? '1 hoặc 1 tầng + gác lửng hoặc 2 tầng mini' : filters.floors} tầng
 - Số phòng ngủ ưu tiên: ${filters.bedrooms === 'all' ? '2-3' : filters.bedrooms} phòng
 - Hướng đất: ${filters.orientation === 'Tất cả' ? 'Đông Nam / đa hướng' : filters.orientation}
-- Phong cách: ${filters.style === 'Tất cả' ? 'Tối giản, Hiện đại, Japandi hoặc Tropical' : filters.style}
+- Phong cách: ${filters.style === 'Tất cả' ? 'ưu tiên Nhật Bản / Zen, Japandi, Wabi-Sabi hoặc Tối giản hiện đại' : filters.style}
 - Có chỗ đậu ô tô: ${filters.hasParking ? 'Có' : 'Không bắt buộc'}
 
 Chỉ trả về JSON hợp lệ (mảng 2 phần tử), không kèm giải thích ngoài JSON. Mỗi phần tử có cấu trúc:
 {
   "name": "Tên mẫu nhà ngắn gọn, sang trọng bằng tiếng Việt",
-  "style": "Hiện đại" | "Tối giản / Minimalism" | "Tropical / Nhiệt đới" | "Indochine" | "Japandi" | "Tân cổ điển",
+  "style": "Nhật Bản / Zen" | "Japandi" | "Hiện đại" | "Tối giản / Minimalism" | "Tropical / Nhiệt đới" | "Indochine" | "Tân cổ điển",
   "floors": number,
   "bedrooms": number,
   "area": number,

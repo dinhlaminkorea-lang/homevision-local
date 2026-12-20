@@ -1,10 +1,11 @@
 export const HOUSE_STYLES = [
   'Tất cả',
+  'Nhật Bản / Zen',
+  'Japandi',
   'Hiện đại',
   'Tối giản / Minimalism',
   'Tropical / Nhiệt đới',
   'Indochine',
-  'Japandi',
   'Tân cổ điển',
 ];
 
