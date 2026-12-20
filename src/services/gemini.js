@@ -8,11 +8,30 @@ const FALLBACK_IMAGES = [
   '/images/minimal-2f-garage.jpg',
 ];
 
-// Danh sách model ưu tiên (tự động chuyển model kế tiếp nếu gặp lỗi 404)
-const GEMINI_MODELS = [
+// Danh sách model văn bản/JSON ưu tiên (tự động chuyển model kế tiếp nếu gặp lỗi 404/503)
+const GEMINI_TEXT_MODELS = [
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-2.5-flash',
+];
+
+// Danh sách model tạo ảnh mới nhất của Gemini (Nano Banana series)
+export const GEMINI_IMAGE_MODELS = [
+  {
+    id: 'gemini-nano-banana-3',
+    label: 'Nano Banana 3 (Mới nhất • Đề xuất)',
+    shortLabel: 'Nano Banana 3',
+  },
+  {
+    id: 'gemini-nano-banana-2.1',
+    label: 'Nano Banana 2.1 (Nhanh & Ổn định)',
+    shortLabel: 'Nano Banana 2.1',
+  },
+  {
+    id: 'gemini-3.1-flash-lite-image',
+    label: 'Nano Banana 2 Lite (Tiết kiệm)',
+    shortLabel: 'Nano Banana 2 Lite',
+  },
 ];
 
 export const CAMERA_ANGLES = [
@@ -56,14 +75,21 @@ function getFallbackImageByStyle(style = '') {
   return FALLBACK_IMAGES[Math.floor(Math.random() * FALLBACK_IMAGES.length)];
 }
 
+function parseDataUrl(dataUrl) {
+  if (!dataUrl || !dataUrl.startsWith('data:')) return null;
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  return { mimeType: match[1], data: match[2] };
+}
+
 /**
- * Gọi Gemini generateContent với cơ chế tự động thử model dự phòng khi gặp 404
+ * Gọi Gemini generateContent (text/JSON) với cơ chế tự động thử model dự phòng khi gặp 404/503
  */
 async function callGeminiWithFallback(apiKey, payload) {
   const key = apiKey.trim();
   let lastError = null;
 
-  for (const model of GEMINI_MODELS) {
+  for (const model of GEMINI_TEXT_MODELS) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
       key
     )}`;
@@ -102,6 +128,107 @@ async function callGeminiWithFallback(apiKey, payload) {
   }
 
   throw lastError || new Error('Không thể kết nối tới bất kỳ model Gemini nào.');
+}
+
+/**
+ * Render ảnh kiến trúc 3D trực tiếp trong app bằng Gemini Image API (Nano Banana 3 / 2.1 / 2 Lite)
+ * Hỗ trợ truyền ảnh tham chiếu (góc chính diện) để giữ đồng bộ vật liệu & hình khối ở các góc khác.
+ */
+export async function generateImageWithGemini(
+  apiKey,
+  promptText,
+  {
+    preferredModel = 'gemini-nano-banana-3',
+    aspectRatio = '4:3',
+    referenceImageDataUrl = null,
+  } = {}
+) {
+  const key = apiKey.trim();
+  if (!key) {
+    throw new Error('Chưa nhập Gemini API Key.');
+  }
+
+  const orderedModels = [
+    preferredModel,
+    ...GEMINI_IMAGE_MODELS.map((m) => m.id).filter((id) => id !== preferredModel),
+  ];
+
+  const refImage = parseDataUrl(referenceImageDataUrl);
+  const parts = [];
+  if (refImage) {
+    parts.push({
+      inlineData: {
+        mimeType: refImage.mimeType,
+        data: refImage.data,
+      },
+    });
+    parts.push({
+      text: `Generate a NEW camera angle of the exact same house shown in the reference image above. Keep identical facade materials, color palette, roofline, window frames, wood tones, and architectural proportions. ${promptText}`,
+    });
+  } else {
+    parts.push({ text: promptText });
+  }
+
+  // Lưu ý: Nano Banana 2.1 / 3 không hỗ trợ temperature, topP, topK, seed
+  const body = {
+    contents: [{ parts }],
+    generationConfig: {
+      responseModalities: ['IMAGE', 'TEXT'],
+      imageConfig: {
+        aspectRatio,
+      },
+    },
+  };
+
+  let lastError = null;
+  for (const model of orderedModels) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      key
+    )}`;
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      const responseParts = data?.candidates?.[0]?.content?.parts || [];
+      const imgPart = responseParts.find((p) => p?.inlineData?.data);
+      if (imgPart) {
+        const mime = imgPart.inlineData.mimeType || 'image/png';
+        return {
+          dataUrl: `data:${mime};base64,${imgPart.inlineData.data}`,
+          modelUsed: model,
+        };
+      }
+      const textMsg = responseParts.map((p) => p?.text).filter(Boolean).join(' ').slice(0, 140);
+      lastError = new Error(
+        `Model ${model} không trả về ảnh${textMsg ? `: ${textMsg}` : '.'}`
+      );
+      continue;
+    }
+
+    let detail = '';
+    try {
+      const errJson = await response.json();
+      detail = errJson?.error?.message || '';
+    } catch {
+      detail = await response.text().catch(() => '');
+    }
+
+    lastError = new Error(
+      `Lỗi render (${response.status} - ${model})${detail ? `: ${detail.slice(0, 160)}` : ''}`
+    );
+
+    // Nếu model không tồn tại (404), quá tải (503) hoặc không hỗ trợ imageConfig (400), thử model tiếp theo
+    if (response.status !== 404 && response.status !== 503 && response.status !== 400) {
+      throw lastError;
+    }
+  }
+
+  throw lastError || new Error('Không thể tạo ảnh phối cảnh 3D từ Gemini API.');
 }
 
 /**
