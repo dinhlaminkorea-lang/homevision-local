@@ -130,7 +130,7 @@ export default function StudioTab({
         );
       }
     } catch (err) {
-      onNotify?.(`Không gọi được Gemini API: ${err.message}. Đang dùng chế độ offline.`);
+      onNotify?.(`Không gọi được Gemini API: ${err.message}. Đang dùng chế độ offline.`, 'info');
     } finally {
       setIsGenerating(false);
     }
