@@ -6,6 +6,7 @@ import StudioTab from './components/StudioTab';
 import CollectionTab from './components/CollectionTab';
 import HouseDetailModal from './components/HouseDetailModal';
 import SettingsModal from './components/SettingsModal';
+import ArchitectBriefModal from './components/ArchitectBriefModal';
 import { INITIAL_HOUSES, OFFLINE_TREND_POOL } from './data/houses';
 import { fetchTrendingHousesWithGemini } from './services/gemini';
 import { CheckCircle2, Info } from 'lucide-react';
@@ -72,6 +73,8 @@ export default function App() {
 
   const [selectedHouse, setSelectedHouse] = useState(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isBriefOpen, setIsBriefOpen] = useState(false);
+  const [renderedImages, setRenderedImages] = useState({});
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdatedNote, setLastUpdatedNote] = useState('');
   const [toast, setToast] = useState(null);
@@ -254,7 +257,7 @@ export default function App() {
         isRefreshing={isRefreshing}
       />
 
-      <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-7 sm:px-6 lg:px-8">
+      <main className={`mx-auto w-full max-w-[1400px] flex-1 px-4 py-7 sm:px-6 lg:px-8 ${isBriefOpen ? 'no-print' : ''}`}>
         {activeTab === 'explore' && (
           <ExploreTab
             houses={houses}
@@ -281,6 +284,9 @@ export default function App() {
             }
             apiKey={apiKey}
             onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenBrief={() => setIsBriefOpen(true)}
+            renderedImages={renderedImages}
+            onUpdateRenderedImages={setRenderedImages}
             onNotify={notify}
           />
         )}
@@ -327,6 +333,16 @@ export default function App() {
         apiKey={apiKey}
         onClose={() => setIsSettingsOpen(false)}
         onSaveKey={handleSaveApiKey}
+      />
+
+      <ArchitectBriefModal
+        isOpen={isBriefOpen}
+        onClose={() => setIsBriefOpen(false)}
+        studioSpec={studioSpec}
+        filters={filters}
+        renderedImages={renderedImages}
+        savedHouses={houses.filter((h) => savedIds.includes(h.id))}
+        notes={notes}
       />
 
       {/* Toast Notification */}

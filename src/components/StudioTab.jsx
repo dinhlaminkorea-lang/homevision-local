@@ -13,6 +13,9 @@ import {
   X,
   Camera,
   RefreshCw,
+  Upload,
+  FileText,
+  Sliders,
 } from 'lucide-react';
 import FloorPlanSVG from './FloorPlanSVG';
 import { HOUSE_STYLES } from '../data/constants';
@@ -21,7 +24,15 @@ import {
   GEMINI_IMAGE_MODELS,
   generateEnhanced3DPrompt,
   generateImageWithGemini,
+  editImageWithGemini,
 } from '../services/gemini';
+
+const QUICK_EDITS = [
+  'Đổi màu sơn mặt tiền sang xám xi măng ấm',
+  'Thêm giàn hoa giấy rủ trên ban công tầng 2',
+  'Chuyển sang ánh sáng hoàng hôn đèn vàng ấm',
+  'Mở rộng cửa kính nhôm mảnh và thêm cây xanh',
+];
 
 function getPreviewImage(style) {
   if (style === 'Tropical / Nhiệt đới') return '/images/tropical-villa.jpg';
@@ -37,6 +48,9 @@ export default function StudioTab({
   onUpdateStudioSpec,
   apiKey,
   onOpenSettings,
+  onOpenBrief,
+  renderedImages,
+  onUpdateRenderedImages,
   onNotify,
 }) {
   const [activeFloor, setActiveFloor] = useState(1);
@@ -46,11 +60,15 @@ export default function StudioTab({
   const [copiedLang, setCopiedLang] = useState(null);
   const [aiAnglePrompts, setAiAnglePrompts] = useState(null);
   const [imageModel, setImageModel] = useState(GEMINI_IMAGE_MODELS[0].id);
-  const [renderedImages, setRenderedImages] = useState({}); // { [angleId]: { dataUrl, modelUsed } }
   const [isGenerating, setIsGenerating] = useState(false);
   const [renderingAngleId, setRenderingAngleId] = useState(null);
   const [renderStatus, setRenderStatus] = useState('');
+  const [referencePhoto, setReferencePhoto] = useState(null); // { dataUrl, name }
+  const [editPrompt, setEditPrompt] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+
   const svgRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   const floorOptions = useMemo(
     () => Array.from({ length: Math.min(3, Math.max(1, studioSpec.floors)) }, (_, i) => i + 1),
@@ -95,6 +113,27 @@ export default function StudioTab({
   }, [studioSpec, frontPreviewImage, aiAnglePrompts, renderedImages]);
 
   const currentView = angleViews.find((v) => v.id === activeAngleId) || angleViews[0];
+
+  const handleUploadReference = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onNotify?.('Vui lòng chọn tệp ảnh (JPG, PNG, WebP).', 'info');
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      onNotify?.('Ảnh quá lớn (>8MB), vui lòng chọn ảnh nhẹ hơn.', 'info');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setReferencePhoto({ dataUrl: reader.result, name: file.name });
+        onNotify?.(`Đã tải ảnh tham chiếu "${file.name}" cho Image-to-Render!`);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleCopy = async (text, langKey, label) => {
     try {
@@ -165,7 +204,7 @@ export default function StudioTab({
     img.src = url;
   };
 
-  // Render 1 góc nhìn trực tiếp bằng Gemini Image API
+  // Render 1 góc nhìn trực tiếp bằng Gemini Image API (có hỗ trợ ảnh tham chiếu khu đất thật)
   const handleRenderSingleAngle = async (targetAngle) => {
     if (!hasApiKey) {
       onOpenSettings?.();
@@ -176,14 +215,18 @@ export default function StudioTab({
     setRenderingAngleId(targetAngle.id);
     setRenderStatus(`Đang render AI góc “${targetAngle.label}”...`);
     try {
+      // Ưu tiên ảnh khu đất/mẫu thật của người dùng cho góc Chính diện; các góc sau tham chiếu ảnh Chính diện
       const refUrl =
-        targetAngle.id !== 'front' ? renderedImages.front?.dataUrl || null : null;
+        targetAngle.id === 'front'
+          ? referencePhoto?.dataUrl || null
+          : renderedImages.front?.dataUrl || referencePhoto?.dataUrl || null;
+
       const result = await generateImageWithGemini(apiKey, targetAngle.promptEn, {
         preferredModel: imageModel,
         aspectRatio: '4:3',
         referenceImageDataUrl: refUrl,
       });
-      setRenderedImages((prev) => ({
+      onUpdateRenderedImages((prev) => ({
         ...prev,
         [targetAngle.id]: result,
       }));
@@ -196,7 +239,7 @@ export default function StudioTab({
     }
   };
 
-  // Render đồng bộ cả 4 góc nhìn trực tiếp trên app (Chính diện trước, 3 góc sau tham chiếu lại góc Chính diện)
+  // Render đồng bộ cả 4 góc nhìn trực tiếp trên app
   const handleRenderAllAngles = async () => {
     setViewMode('grid');
     if (!hasApiKey) {
@@ -208,10 +251,8 @@ export default function StudioTab({
     }
 
     setIsGenerating(true);
-    setViewMode('grid');
 
     try {
-      // Bước 1: Tối ưu bộ Prompt đồng bộ 4 góc bằng Gemini text model (không chặn nếu text call lỗi)
       let promptsForRender = null;
       setRenderStatus('Bước 1/5: Đang tối ưu kịch bản 4 góc nhìn...');
       try {
@@ -221,8 +262,7 @@ export default function StudioTab({
         promptsForRender = null;
       }
 
-      // Bước 2: Render tuần tự từ Chính diện -> Nghiêng 3/4 -> Trên cao -> Sân trong
-      let frontRefDataUrl = renderedImages.front?.dataUrl || null;
+      let frontRefDataUrl = renderedImages.front?.dataUrl || referencePhoto?.dataUrl || null;
       let successCount = 0;
 
       for (let i = 0; i < CAMERA_ANGLES.length; i++) {
@@ -236,30 +276,63 @@ export default function StudioTab({
         const result = await generateImageWithGemini(apiKey, promptToUse, {
           preferredModel: imageModel,
           aspectRatio: '4:3',
-          referenceImageDataUrl: angle.id === 'front' ? null : frontRefDataUrl,
+          referenceImageDataUrl:
+            angle.id === 'front' ? referencePhoto?.dataUrl || null : frontRefDataUrl,
         });
 
         if (angle.id === 'front') {
           frontRefDataUrl = result.dataUrl;
         }
 
-        setRenderedImages((prev) => ({
+        onUpdateRenderedImages((prev) => ({
           ...prev,
           [angle.id]: result,
         }));
         successCount += 1;
       }
 
-      onNotify?.(
-        `Hoàn tất render AI đồng bộ ${successCount}/4 góc nhìn trực tiếp trên app!`
-      );
+      onNotify?.(`Hoàn tất render AI đồng bộ ${successCount}/4 góc nhìn trực tiếp trên app!`);
     } catch (err) {
-      onNotify?.(
-        `Render gián đoạn: ${err.message}`,
-        'info'
-      );
+      onNotify?.(`Render gián đoạn: ${err.message}`, 'info');
     } finally {
       setIsGenerating(false);
+      setRenderingAngleId(null);
+      setRenderStatus('');
+    }
+  };
+
+  // Chỉnh sửa trực tiếp ảnh hiện tại bằng câu lệnh ngắn (Multi-turn Edit)
+  const handleEditCurrentImage = async (instructionOverride) => {
+    const instruction = (instructionOverride ?? editPrompt).trim();
+    if (!instruction) {
+      onNotify?.('Hãy nhập yêu cầu chỉnh sửa (VD: đổi màu sơn sang xám xi măng).', 'info');
+      return;
+    }
+    if (!hasApiKey) {
+      onOpenSettings?.();
+      onNotify?.('Vui lòng nhập Gemini API Key để chỉnh sửa trực tiếp trên ảnh bằng AI.', 'info');
+      return;
+    }
+
+    setIsEditing(true);
+    setRenderingAngleId(currentView.id);
+    setRenderStatus(`Đang chỉnh sửa góc “${currentView.label}”...`);
+    setViewMode('single');
+    try {
+      const result = await editImageWithGemini(apiKey, currentView.image, instruction, {
+        preferredModel: imageModel,
+        aspectRatio: '4:3',
+      });
+      onUpdateRenderedImages((prev) => ({
+        ...prev,
+        [currentView.id]: result,
+      }));
+      setEditPrompt('');
+      onNotify?.(`Đã chỉnh sửa trực tiếp ảnh “${currentView.label}” bằng ${result.modelUsed}!`);
+    } catch (err) {
+      onNotify?.(err.message, 'info');
+    } finally {
+      setIsEditing(false);
       setRenderingAngleId(null);
       setRenderStatus('');
     }
@@ -274,40 +347,109 @@ export default function StudioTab({
             Studio Thiết kế (Sơ đồ 2D &amp; Phối cảnh 3D)
           </h1>
           <p className="mt-1.5 text-[14.5px] text-[#5C635E]">
-            Phác thảo mặt bằng 2D và render phối cảnh 3D đa góc nhìn trực tiếp trong app bằng{' '}
+            Phác thảo 2D, tải ảnh khu đất thật, render 4 góc &amp; chỉnh sửa trực tiếp bằng{' '}
             <span className="font-semibold text-[#3A5A40]">Gemini Nano Banana 3</span>.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#E4E1D8] bg-white px-4 py-2.5 text-[13px] text-[#5C635E] studio-shadow">
-          Mẫu đang chọn:{' '}
-          <span className="font-semibold text-[#1F2421]">
-            {studioSpec.sourceName || 'Tùy chỉnh mới'}
-          </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="rounded-2xl border border-[#E4E1D8] bg-white px-4 py-2 text-[13px] text-[#5C635E] studio-shadow">
+            Mẫu:{' '}
+            <span className="font-semibold text-[#1F2421]">
+              {studioSpec.sourceName || 'Tùy chỉnh mới'}
+            </span>
+          </div>
+          <button
+            id="btn-export-pdf-brief"
+            type="button"
+            onClick={onOpenBrief}
+            className="inline-flex items-center gap-2 rounded-full bg-[#1F2421] px-4 py-2.5 text-[13px] font-semibold text-white shadow-sm transition hover:bg-[#3A5A40] cursor-pointer"
+          >
+            <FileText className="h-4 w-4" />
+            Xuất hồ sơ PDF (KTS)
+          </button>
         </div>
       </section>
 
-      {/* Description & Parameters Input */}
+      {/* Description, Specs & Reference Photo Upload */}
       <section className="rounded-3xl border border-[#E4E1D8] bg-white p-5 studio-shadow sm:p-6">
         <div className="grid gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-6 space-y-2">
-            <label
-              htmlFor="studio-description"
-              className="flex items-center gap-2 text-[13.5px] font-semibold text-[#1F2421]"
-            >
-              <PenTool className="h-4 w-4 text-[#3A5A40]" />
-              Mô tả yêu cầu mặt bằng &amp; không gian
-            </label>
-            <textarea
-              id="studio-description"
-              rows={3}
-              value={studioSpec.description}
-              onChange={(e) => onUpdateStudioSpec({ description: e.target.value })}
-              placeholder="Ví dụ: Nhà 5x20m, 2 tầng, có sân trước đậu ô tô, phòng khách thông thoáng liên thông bếp, 3 phòng ngủ có giếng trời..."
-              className="w-full rounded-2xl border border-[#E4E1D8] bg-[#F7F6F2] p-3.5 text-[13.5px] leading-relaxed text-[#1F2421] outline-none transition focus:border-[#3A5A40] focus:bg-white"
-            />
+          {/* Left: Description + Image-to-Render Upload */}
+          <div className="lg:col-span-6 space-y-3">
+            <div>
+              <label
+                htmlFor="studio-description"
+                className="mb-1.5 flex items-center gap-2 text-[13.5px] font-semibold text-[#1F2421]"
+              >
+                <PenTool className="h-4 w-4 text-[#3A5A40]" />
+                Mô tả yêu cầu mặt bằng &amp; không gian
+              </label>
+              <textarea
+                id="studio-description"
+                rows={3}
+                value={studioSpec.description}
+                onChange={(e) => onUpdateStudioSpec({ description: e.target.value })}
+                placeholder="Ví dụ: Nhà 5x20m, 2 tầng, có sân trước đậu ô tô, phòng khách thông thoáng liên thông bếp, 3 phòng ngủ có giếng trời..."
+                className="w-full rounded-2xl border border-[#E4E1D8] bg-[#F7F6F2] p-3.5 text-[13.5px] leading-relaxed text-[#1F2421] outline-none transition focus:border-[#3A5A40] focus:bg-white"
+              />
+            </div>
+
+            {/* Image-to-Render Upload */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-[#CFCBC0] bg-[#F7F6F2]/70 px-3.5 py-2.5">
+              <div className="flex items-center gap-3 min-w-0">
+                {referencePhoto ? (
+                  <img
+                    src={referencePhoto.dataUrl}
+                    alt="Ảnh khu đất / mẫu tham chiếu"
+                    className="h-11 w-14 shrink-0 rounded-lg object-cover border border-[#E4E1D8]"
+                  />
+                ) : (
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#E8EFE9] text-[#3A5A40]">
+                    <Upload className="h-4 w-4" />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-[12.5px] font-semibold text-[#1F2421] truncate">
+                    {referencePhoto
+                      ? `Tham chiếu: ${referencePhoto.name}`
+                      : 'Ảnh khu đất thật / mẫu tham khảo (Image-to-Render)'}
+                  </p>
+                  <p className="text-[11px] text-[#5C635E]">
+                    Tải ảnh chụp lô đất trống hoặc nhà mẫu để AI phối cảnh bám sát thực tế
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleUploadReference}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="rounded-full border border-[#3A5A40]/30 bg-white px-3 py-1.5 text-[12px] font-semibold text-[#2D4632] transition hover:bg-[#3A5A40] hover:text-white cursor-pointer"
+                >
+                  {referencePhoto ? 'Đổi ảnh' : 'Tải ảnh'}
+                </button>
+                {referencePhoto && (
+                  <button
+                    type="button"
+                    onClick={() => setReferencePhoto(null)}
+                    aria-label="Xóa ảnh tham chiếu"
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-[#5C635E] hover:bg-[#F7E8E5] hover:text-[#8A3B2D] cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
+          {/* Right: Specs Grid */}
           <div className="lg:col-span-6 grid grid-cols-2 gap-3 sm:grid-cols-4 items-end">
             <div>
               <label className="mb-1 block text-[12px] font-medium text-[#5C635E]">
@@ -554,7 +696,7 @@ export default function StudioTab({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E4E1D8] bg-[#F7F6F2] px-3 py-2 text-[12px]">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#3A5A40]" />
-              <span className="font-medium text-[#5C635E] shrink-0">Model tạo ảnh:</span>
+              <span className="font-medium text-[#5C635E] shrink-0">Model:</span>
               <select
                 value={imageModel}
                 onChange={(e) => setImageModel(e.target.value)}
@@ -583,7 +725,7 @@ export default function StudioTab({
               </button>
             ) : (
               <span className="text-[11px] font-medium text-[#2D4632]">
-                Đồng bộ 4 góc từ ảnh Chính diện
+                {referencePhoto ? 'Dùng ảnh khu đất thật' : 'Đồng bộ 4 góc'}
               </span>
             )}
           </div>
@@ -663,7 +805,7 @@ export default function StudioTab({
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-white">
                     <Loader2 className="h-8 w-8 animate-spin" />
                     <span className="mt-2 text-[13px] font-semibold">
-                      Đang render AI bằng Gemini...
+                      {isEditing ? 'Đang chỉnh sửa ảnh...' : 'Đang render AI bằng Gemini...'}
                     </span>
                   </div>
                 )}
@@ -712,7 +854,7 @@ export default function StudioTab({
                   >
                     <RefreshCw
                       className={`h-3 w-3 ${
-                        renderingAngleId === currentView.id ? 'animate-spin' : ''
+                        renderingAngleId === currentView.id && !isEditing ? 'animate-spin' : ''
                       }`}
                     />
                     Render góc này
@@ -759,19 +901,53 @@ export default function StudioTab({
             </div>
           )}
 
-          {/* Selected Angle Prompts */}
-          <div className="space-y-2.5 border-t border-[#F1EFE9] pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#1F2421]">
-                <Sparkles className="h-3.5 w-3.5 text-[#3A5A40]" />
-                Prompt góc “{currentView.label}”
-                {currentView.isAiEnhanced && (
-                  <span className="rounded-full bg-[#E8EFE9] px-2 py-0.5 text-[10px] font-semibold text-[#2D4632]">
-                    AI Tối ưu
-                  </span>
-                )}
-              </span>
+          {/* Direct Multi-Turn AI Image Edit Bar */}
+          <div className="rounded-2xl border border-[#3A5A40]/20 bg-[#E8EFE9]/55 p-3 space-y-2">
+            <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#2D4632]">
+              <Sliders className="h-3.5 w-3.5" />
+              Chỉnh sửa trực tiếp ảnh góc “{currentView.label}” bằng AI
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={editPrompt}
+                onChange={(e) => setEditPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleEditCurrentImage();
+                }}
+                placeholder="VD: đổi màu sơn sang xám xi măng, thêm giàn hoa giấy..."
+                className="flex-1 rounded-xl border border-[#E4E1D8] bg-white px-3 py-2 text-[12.5px] text-[#1F2421] outline-none focus:border-[#3A5A40]"
+              />
+              <button
+                type="button"
+                onClick={() => handleEditCurrentImage()}
+                disabled={isGenerating || isEditing}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#3A5A40] px-3.5 py-2 text-[12.5px] font-semibold text-white transition hover:bg-[#2D4632] disabled:opacity-60 cursor-pointer"
+              >
+                {isEditing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                Sửa ảnh
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_EDITS.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setEditPrompt(chip)}
+                  className="rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-medium text-[#5C635E] border border-[#E4E1D8] transition hover:border-[#3A5A40] hover:text-[#2D4632] cursor-pointer"
+                >
+                  + {chip}
+                </button>
+              ))}
+            </div>
+          </div>
 
+          {/* Selected Angle Prompts */}
+          <div className="space-y-2 border-t border-[#F1EFE9] pt-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[12px] font-semibold text-[#1F2421]">
+                Prompt góc “{currentView.label}”
+              </span>
               <button
                 type="button"
                 onClick={handleCopyAllAngles}
@@ -791,25 +967,6 @@ export default function StudioTab({
               </button>
             </div>
 
-            <div className="rounded-2xl bg-[#F7F6F2] p-3">
-              <div className="mb-1 flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#3A5A40]">
-                  Tiếng Việt
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleCopy(currentView.promptVi, 'vi', `Prompt góc ${currentView.label} (VI)`)
-                  }
-                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#1F2421] shadow-sm transition hover:text-[#3A5A40] cursor-pointer"
-                >
-                  {copiedLang === 'vi' ? <Check className="h-3 w-3 text-[#3A5A40]" /> : <Copy className="h-3 w-3" />}
-                  {copiedLang === 'vi' ? 'Đã copy' : 'Copy'}
-                </button>
-              </div>
-              <p className="text-[12px] leading-relaxed text-[#5C635E]">{currentView.promptVi}</p>
-            </div>
-
             <div className="rounded-2xl bg-[#F4EDE6]/70 p-3">
               <div className="mb-1 flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#7D5838]">
@@ -823,7 +980,7 @@ export default function StudioTab({
                   className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#1F2421] shadow-sm transition hover:text-[#7D5838] cursor-pointer"
                 >
                   {copiedLang === 'en' ? <Check className="h-3 w-3 text-[#3A5A40]" /> : <Copy className="h-3 w-3" />}
-                  {copiedLang === 'en' ? 'Copied' : 'Copy Prompt 3D'}
+                  {copiedLang === 'en' ? 'Copied' : 'Copy'}
                 </button>
               </div>
               <p className="text-[12px] leading-relaxed text-[#5C635E]">{currentView.promptEn}</p>
@@ -835,7 +992,7 @@ export default function StudioTab({
       {/* Lightbox Zoom Modal */}
       {lightboxAngle && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2421]/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F2421]/80 p-4 backdrop-blur-sm no-print"
           onClick={() => setLightboxAngle(null)}
         >
           <div

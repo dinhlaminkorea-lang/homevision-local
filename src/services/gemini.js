@@ -82,6 +82,114 @@ function parseDataUrl(dataUrl) {
   return { mimeType: match[1], data: match[2] };
 }
 
+async function imageUrlToInlineData(imageUrl) {
+  const parsed = parseDataUrl(imageUrl);
+  if (parsed) return parsed;
+  if (!imageUrl) return null;
+
+  const res = await fetch(imageUrl);
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      resolve(parseDataUrl(result));
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Chỉnh sửa trực tiếp một ảnh render 3D bằng câu lệnh ngắn (Multi-turn Edit)
+ */
+export async function editImageWithGemini(
+  apiKey,
+  sourceImageUrl,
+  editInstruction,
+  { preferredModel = 'gemini-nano-banana-3', aspectRatio = '4:3' } = {}
+) {
+  const key = apiKey.trim();
+  if (!key) {
+    throw new Error('Chưa nhập Gemini API Key.');
+  }
+  const inlineImg = await imageUrlToInlineData(sourceImageUrl);
+  if (!inlineImg) {
+    throw new Error('Không đọc được ảnh gốc để chỉnh sửa.');
+  }
+
+  const orderedModels = [
+    preferredModel,
+    ...GEMINI_IMAGE_MODELS.map((m) => m.id).filter((id) => id !== preferredModel),
+  ];
+
+  const body = {
+    contents: [
+      {
+        parts: [
+          {
+            inlineData: {
+              mimeType: inlineImg.mimeType,
+              data: inlineImg.data,
+            },
+          },
+          {
+            text: `Edit this architectural photograph while preserving the camera angle, main building structure, and realistic Vietnamese lighting. Apply ONLY the following change precisely: ${editInstruction}. Keep photorealistic Architectural Digest quality, 8k, no text, no watermark.`,
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      responseModalities: ['IMAGE', 'TEXT'],
+      imageConfig: { aspectRatio },
+    },
+  };
+
+  let lastError = null;
+  for (const model of orderedModels) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      key
+    )}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      const responseParts = data?.candidates?.[0]?.content?.parts || [];
+      const imgPart = responseParts.find((p) => p?.inlineData?.data);
+      if (imgPart) {
+        const mime = imgPart.inlineData.mimeType || 'image/png';
+        return {
+          dataUrl: `data:${mime};base64,${imgPart.inlineData.data}`,
+          modelUsed: model,
+        };
+      }
+      lastError = new Error(`Model ${model} không trả về ảnh sau khi chỉnh sửa.`);
+      continue;
+    }
+
+    let detail = '';
+    try {
+      const errJson = await response.json();
+      detail = errJson?.error?.message || '';
+    } catch {
+      detail = await response.text().catch(() => '');
+    }
+    lastError = new Error(
+      `Lỗi chỉnh sửa (${response.status} - ${model})${detail ? `: ${detail.slice(0, 150)}` : ''}`
+    );
+    if (response.status !== 404 && response.status !== 503 && response.status !== 400) {
+      throw lastError;
+    }
+  }
+
+  throw lastError || new Error('Không thể chỉnh sửa ảnh qua Gemini API.');
+}
+
 /**
  * Gọi Gemini generateContent (text/JSON) với cơ chế tự động thử model dự phòng khi gặp 404/503
  */

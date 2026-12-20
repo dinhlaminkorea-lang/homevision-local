@@ -115,7 +115,33 @@ input[type="range"].studio-slider::-moz-range-thumb {
 }
 
 @media print {
+  body {
+    background: #FFFFFF !important;
+  }
+
   .no-print {
     display: none !important;
+  }
+
+  .print-brief-overlay {
+    position: static !important;
+    background: #FFFFFF !important;
+    padding: 0 !important;
+    backdrop-filter: none !important;
+  }
+
+  .print-brief-sheet {
+    max-height: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .print-break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
